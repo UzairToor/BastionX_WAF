@@ -20,7 +20,9 @@ import {
   ArrowUp,
   ArrowDown,
   ArrowUpDown,
+  Sparkles,
 } from 'lucide-react';
+import { enforceAiInsight } from '../services/api';
 import TrafficChart from './TrafficChart';
 import ProtocolBreakdown from './ProtocolBreakdown';
 import PacketFilterBar from './PacketFilterBar';
@@ -58,6 +60,7 @@ const SORT_COLUMNS = [
 
 export default function DashboardView({
   packets,
+  liveTotals,
   trafficSeries,
   isLive,
   onToggleLive,
@@ -68,9 +71,13 @@ export default function DashboardView({
   interfaces,
   nicStatus,
   nicError,
+  aiStatus,
+  aiInsights = [],
+  onAiInsightCreated,
   onSelectInterface,
   onRetryCapture,
   onToggleOsEnforcement,
+  onToggleAi,
 }) {
   const [filters, setFilters] = useState(INITIAL_FILTERS);
   const [selectedPacket, setSelectedPacket] = useState(null);
@@ -207,6 +214,38 @@ export default function DashboardView({
   }, [filteredPackets, sortConfig]);
 
   const kpis = useMemo(() => {
+    const recentIntervals = trafficSeries.slice(-5);
+    const pktPerSec = recentIntervals.length
+      ? (
+          recentIntervals.reduce((acc, s) => acc + s.allowed + s.blocked + s.flagged, 0) /
+          recentIntervals.length
+        ).toFixed(1)
+      : '0.0';
+
+    // In Live NIC mode, use exact uncapped cumulative totals from the NIC engine
+    if (feedMode === 'nic' && liveTotals) {
+      const total = liveTotals.captured || 0;
+      const allowed = liveTotals.allowed || 0;
+      const blocked = liveTotals.blocked || 0;
+      const flagged = liveTotals.flagged || 0;
+      const totalBytes = liveTotals.totalBytes || 0;
+      const avgLatency = total ? (liveTotals.latencySum / total).toFixed(2) : '0.00';
+
+      return {
+        total,
+        allowed,
+        blocked,
+        flagged,
+        blockRate: total ? ((blocked / total) * 100).toFixed(1) : '0.0',
+        allowRate: total ? ((allowed / total) * 100).toFixed(1) : '0.0',
+        totalBytes,
+        avgLatency,
+        uniqueIps: liveTotals.uniqueIps || 0,
+        pktPerSec,
+      };
+    }
+
+    // In waf_db Logs mode, aggregate over the loaded DB records
     let allowed = 0;
     let blocked = 0;
     let flagged = 0;
@@ -224,31 +263,19 @@ export default function DashboardView({
     }
 
     const total = packets.length;
-    const blockRate = total ? ((blocked / total) * 100).toFixed(1) : '0.0';
-    const allowRate = total ? ((allowed / total) * 100).toFixed(1) : '0.0';
-    const avgLatency = total ? (latencySum / total).toFixed(2) : '0.00';
-
-    const recentIntervals = trafficSeries.slice(-5);
-    const pktPerSec = recentIntervals.length
-      ? (
-          recentIntervals.reduce((acc, s) => acc + s.allowed + s.blocked + s.flagged, 0) /
-          recentIntervals.length
-        ).toFixed(1)
-      : '0.0';
-
     return {
       total,
       allowed,
       blocked,
       flagged,
-      blockRate,
-      allowRate,
+      blockRate: total ? ((blocked / total) * 100).toFixed(1) : '0.0',
+      allowRate: total ? ((allowed / total) * 100).toFixed(1) : '0.0',
       totalBytes,
-      avgLatency,
+      avgLatency: total ? (latencySum / total).toFixed(2) : '0.00',
       uniqueIps: uniqueIps.size,
       pktPerSec,
     };
-  }, [packets, trafficSeries]);
+  }, [packets, liveTotals, feedMode, trafficSeries]);
 
   const dbOnline = health?.database?.status === 'connected';
   const activeDeviceName = nicStatus?.activeInterface?.deviceName || '';
@@ -269,6 +296,25 @@ export default function DashboardView({
                 ? `NIC LIVE · ${nicStatus?.activeInterface?.friendlyName || 'ACTIVE'}`
                 : 'NIC CAPTURE PAUSED'}
             </span>
+            {aiStatus && (
+              <span
+                className={`bx-ai-pill mono ${
+                  aiStatus.configured && aiStatus.enabled ? 'active' : 'off'
+                }`}
+                title={
+                  aiStatus.configured
+                    ? `Gemini AI ${aiStatus.mode} (${aiStatus.model}) · ${aiStatus.stats?.analyzed || 0} analyzed · ${aiStatus.stats?.autoBlocked || 0} auto-blocked`
+                    : 'Add GEMINI_API_KEY to server/.env to activate Gemini AI DPI'
+                }
+              >
+                <Sparkles size={11} />
+                {!aiStatus.configured
+                  ? 'AI KEY NEEDED'
+                  : aiStatus.enabled
+                    ? `AI ${aiStatus.mode} · ${aiStatus.model}`
+                    : 'AI OFF'}
+              </span>
+            )}
           </div>
         </div>
 
@@ -313,6 +359,23 @@ export default function DashboardView({
               <Database size={13} /> waf_db Logs
             </button>
           </div>
+
+          <button
+            type="button"
+            className={`bx-btn ${aiStatus?.enabled ? 'bx-btn-primary' : 'bx-btn-secondary'}`}
+            onClick={onToggleAi}
+            disabled={!aiStatus?.configured}
+            title={
+              !aiStatus?.configured
+                ? 'Set GEMINI_API_KEY in server/.env to enable Gemini AI'
+                : aiStatus?.enabled
+                  ? 'Click to disable Gemini AI (stops all API calls)'
+                  : 'Click to enable Gemini AI DPI (IDS/IPS)'
+            }
+          >
+            <Sparkles size={14} />
+            {aiStatus?.enabled ? `AI ${aiStatus.mode}: ON` : 'AI: OFF'}
+          </button>
 
           <button
             type="button"
@@ -386,65 +449,76 @@ export default function DashboardView({
           <div className="bx-kpi-card">
             <div className="bx-kpi-head">
               <span>Packets Captured</span>
-              <Activity size={16} className="bx-accent-icon" />
+              <span className="bx-kpi-icon-box">
+                <Activity size={15} className="bx-accent-icon" />
+              </span>
             </div>
             <div className="bx-kpi-value mono">{kpis.total.toLocaleString()}</div>
             <div className="bx-kpi-foot">
               <span className="bx-kpi-highlight mono">{kpis.pktPerSec} pkt/s</span>
-              <span>{kpis.uniqueIps} unique source IPs</span>
+              <span className="bx-kpi-sub">{kpis.uniqueIps} unique IPs</span>
             </div>
           </div>
 
           <div className="bx-kpi-card kpi-allow">
             <div className="bx-kpi-head">
               <span>Allowed Traffic</span>
-              <ShieldCheck size={16} className="txt-allow" />
+              <span className="bx-kpi-icon-box allow">
+                <ShieldCheck size={15} className="txt-allow" />
+              </span>
             </div>
             <div className="bx-kpi-value mono">{kpis.allowed.toLocaleString()}</div>
             <div className="bx-kpi-foot">
               <span className="txt-allow mono">{kpis.allowRate}%</span>
-              <span>Passed inspection rules</span>
+              <span className="bx-kpi-sub">Passed rules</span>
             </div>
           </div>
 
           <div className="bx-kpi-card kpi-block">
             <div className="bx-kpi-head">
               <span>Blocked Threats</span>
-              <ShieldX size={16} className="txt-block" />
+              <span className="bx-kpi-icon-box block">
+                <ShieldX size={15} className="txt-block" />
+              </span>
             </div>
             <div className="bx-kpi-value mono">{kpis.blocked.toLocaleString()}</div>
             <div className="bx-kpi-foot">
               <span className="txt-block mono">{kpis.blockRate}%</span>
-              <span>
+              <span className="bx-kpi-sub">
                 {nicStatus?.stats?.osBlocksApplied
-                  ? `${nicStatus.stats.osBlocksApplied} OS firewall blocks`
-                  : 'Flagged by BastionX'}
+                  ? `${nicStatus.stats.osBlocksApplied} OS blocks`
+                  : 'Dropped packets'}
               </span>
             </div>
           </div>
 
           <div className="bx-kpi-card kpi-warn">
             <div className="bx-kpi-head">
-              <span>Flagged / Rate-Limited</span>
-              <AlertTriangle size={16} className="txt-warn" />
+              <span>Flagged / Limited</span>
+              <span className="bx-kpi-icon-box warn">
+                <AlertTriangle size={15} className="txt-warn" />
+              </span>
             </div>
             <div className="bx-kpi-value mono">{kpis.flagged.toLocaleString()}</div>
             <div className="bx-kpi-foot">
               <span className="mono">{kpis.avgLatency} ms</span>
-              <span>Avg inspection latency</span>
+              <span className="bx-kpi-sub">Avg latency</span>
             </div>
           </div>
 
           <div className="bx-kpi-card">
             <div className="bx-kpi-head">
               <span>Inspected Volume</span>
-              <Wifi size={16} className="bx-accent-icon" />
+              <span className="bx-kpi-icon-box">
+                <Wifi size={15} className="bx-accent-icon" />
+              </span>
             </div>
             <div className="bx-kpi-value mono">{formatBytes(kpis.totalBytes)}</div>
             <div className="bx-kpi-foot">
               <span className={`bx-db-inline ${dbOnline ? 'online' : 'offline'}`}>
                 {dbOnline ? 'waf_db synced' : 'waf_db offline'}
               </span>
+              <span className="bx-kpi-sub">Total wire data</span>
             </div>
           </div>
         </section>
@@ -460,6 +534,71 @@ export default function DashboardView({
             onSelectDestPort={(port) => handleFilterChange('destinationPort', port)}
           />
         </section>
+
+        {/* Live Gemini AI IDS/IPS Threat Detections Strip */}
+        {aiInsights.filter((i) => i.verdict !== 'BENIGN').length > 0 && (
+          <section className="bx-panel bx-ai-strip">
+            <div className="bx-ai-strip-head">
+              <div className="bx-panel-title-group">
+                <Sparkles size={15} className="bx-accent-icon" />
+                <div>
+                  <h3>Gemini AI IDS / IPS Threat Detections</h3>
+                  <p className="bx-panel-sub">
+                    Autonomous deep packet inspection alerts &amp; automated IPS enforcement actions
+                  </p>
+                </div>
+              </div>
+              <span className="bx-table-hint mono">
+                {aiStatus?.stats?.analyzed || aiInsights.length} ANALYZED &middot;{' '}
+                {aiStatus?.stats?.autoBlocked || 0} IPS BLOCKED
+              </span>
+            </div>
+
+            <div className="bx-ai-alert-list">
+              {aiInsights
+                .filter((i) => i.verdict !== 'BENIGN')
+                .slice(0, 4)
+                .map((item) => (
+                  <div key={item._id} className="bx-ai-alert-item">
+                    <div className="bx-ai-alert-main">
+                      <span
+                        className={`bx-verdict-badge ${
+                          item.verdict === 'MALICIOUS' ? 'blocked' : 'logged'
+                        }`}
+                      >
+                        {item.verdict} {item.confidence}%
+                      </span>
+                      <strong className="mono">{item.threatType}</strong>
+                      <span className="mono bx-ai-alert-ip">
+                        {item.sourceIp} &rarr; :{item.destinationPort || '*'} ({item.protocol})
+                      </span>
+                      <span className="bx-ai-alert-desc">{item.summary}</span>
+                    </div>
+                    <div className="bx-ai-alert-right">
+                      {item.ipsActionTaken && item.ipsActionTaken !== 'NONE' ? (
+                        <span className="bx-scope-pill mono">
+                          {item.ipsActionTaken === 'ACL_AND_OS_BLOCKED'
+                            ? 'AUTO-BLOCKED (ACL+OS)'
+                            : 'AUTO-BLOCKED (ACL)'}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="bx-btn bx-btn-danger bx-btn-sm"
+                          onClick={async () => {
+                            const res = await enforceAiInsight(item._id);
+                            if (onAiInsightCreated && res?.insight) onAiInsightCreated(res.insight);
+                          }}
+                        >
+                          Enforce Block
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </section>
+        )}
 
         {/* Multi-Dimensional Packet Filter Bar */}
         <PacketFilterBar
@@ -655,6 +794,13 @@ export default function DashboardView({
       {/* Slide-Over Deep Packet Inspector */}
       <PacketInspectorDrawer
         packet={selectedPacket}
+        aiEnabled={Boolean(aiStatus?.configured && aiStatus?.enabled)}
+        existingInsight={
+          selectedPacket
+            ? aiInsights.find((i) => i.packetId && i.packetId === selectedPacket.id) || null
+            : null
+        }
+        onInsightCreated={onAiInsightCreated}
         onClose={() => setSelectedPacket(null)}
         onQuickFilter={(key, val) => {
           handleFilterChange(key, val);

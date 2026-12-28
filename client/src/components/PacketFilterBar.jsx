@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   Search,
   Filter,
@@ -7,8 +6,6 @@ import {
   Sliders,
   X,
   FileCode2,
-  ChevronDown,
-  ChevronUp,
 } from 'lucide-react';
 import { INITIAL_FILTERS } from '../utils/packetStream';
 
@@ -30,8 +27,6 @@ export default function PacketFilterBar({
   totalCount,
   filteredCount,
 }) {
-  const [expanded, setExpanded] = useState(true);
-
   const activeChips = [];
 
   if (filters.search) activeChips.push({ key: 'search', label: `Query: "${filters.search}"` });
@@ -62,14 +57,6 @@ export default function PacketFilterBar({
     });
   }
 
-  const advancedActiveCount = [
-    filters.sourceIp,
-    filters.sourcePort,
-    filters.destinationIp,
-    filters.destinationPort,
-    filters.headerKey || filters.headerValue,
-  ].filter(Boolean).length;
-
   const removeChip = (chipKey) => {
     if (chipKey === 'headers') {
       onChangeFilter('headerKey', '');
@@ -84,8 +71,8 @@ export default function PacketFilterBar({
   };
 
   return (
-    <section className={`bx-panel bx-filter-panel ${expanded ? '' : 'compact'}`}>
-      {/* Row 1: Primary Search, Protocol, Action, Time Window, Expand/Compact & Reset */}
+    <section className="bx-panel bx-filter-panel">
+      {/* Row 1: Primary Search, Protocol, Action, Time Window & Reset */}
       <div className="bx-filter-primary-row">
         <div className="bx-input-wrap bx-search-wrap">
           <Search size={15} className="bx-input-icon" />
@@ -144,117 +131,87 @@ export default function PacketFilterBar({
               key={preset.id}
               type="button"
               className={`bx-preset-btn ${filters.timePreset === preset.id ? 'active' : ''}`}
-              onClick={() => {
-                onChangeFilter('timePreset', preset.id);
-                if (preset.id === 'CUSTOM') setExpanded(true);
-              }}
+              onClick={() => onChangeFilter('timePreset', preset.id)}
             >
               {preset.label}
             </button>
           ))}
         </div>
-
-        <button
-          type="button"
-          className={`bx-btn bx-btn-secondary bx-expand-btn ${expanded ? 'expanded' : ''}`}
-          onClick={() => setExpanded((v) => !v)}
-          aria-expanded={expanded}
-          title={expanded ? 'Switch filters to compact view' : 'Expand IP, Port & Header filters'}
-        >
-          {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          <span>{expanded ? 'Compact' : 'Expand'}</span>
-          {!expanded && advancedActiveCount > 0 && (
-            <span className="bx-filter-dot-count mono">{advancedActiveCount}</span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          className="bx-btn bx-btn-ghost"
-          onClick={onReset}
-          disabled={activeChips.length === 0}
-          title="Reset all active packet filters"
-        >
-          <RotateCcw size={14} />
-          Reset
-        </button>
       </div>
 
-      {/* Row 2 (Collapsible): Granular L3/L4/L7 Packet Filters */}
-      {expanded && (
-        <div className="bx-filter-grid">
-          <div className="bx-field">
-            <label>Source IP</label>
-            <input
-              type="text"
-              className="mono"
-              placeholder="e.g. 192.168.1."
-              value={filters.sourceIp}
-              onChange={(e) => onChangeFilter('sourceIp', e.target.value)}
-            />
-          </div>
-
-          <div className="bx-field">
-            <label>Source Port</label>
-            <input
-              type="text"
-              className="mono"
-              placeholder="443 or 40000-60000"
-              value={filters.sourcePort}
-              onChange={(e) => onChangeFilter('sourcePort', e.target.value)}
-            />
-          </div>
-
-          <div className="bx-field">
-            <label>Destination IP</label>
-            <input
-              type="text"
-              className="mono"
-              placeholder="e.g. 127.0.0.1"
-              value={filters.destinationIp}
-              onChange={(e) => onChangeFilter('destinationIp', e.target.value)}
-            />
-          </div>
-
-          <div className="bx-field">
-            <label>Destination Port</label>
-            <input
-              type="text"
-              className="mono"
-              placeholder="80,443 or 1-1024"
-              value={filters.destinationPort}
-              onChange={(e) => onChangeFilter('destinationPort', e.target.value)}
-            />
-          </div>
-
-          <div className="bx-field">
-            <label>
-              <FileCode2 size={11} /> Header Name
-            </label>
-            <input
-              type="text"
-              className="mono"
-              placeholder="e.g. user-agent, host"
-              value={filters.headerKey}
-              onChange={(e) => onChangeFilter('headerKey', e.target.value)}
-            />
-          </div>
-
-          <div className="bx-field">
-            <label>Header Value</label>
-            <input
-              type="text"
-              className="mono"
-              placeholder="e.g. sqlmap, Mozilla"
-              value={filters.headerValue}
-              onChange={(e) => onChangeFilter('headerValue', e.target.value)}
-            />
-          </div>
+      {/* Row 2: Granular L3/L4/L7 Packet Filters */}
+      <div className="bx-filter-grid">
+        <div className="bx-field">
+          <label>Source IP</label>
+          <input
+            type="text"
+            className="mono"
+            placeholder="e.g. 192.168.1."
+            value={filters.sourceIp}
+            onChange={(e) => onChangeFilter('sourceIp', e.target.value)}
+          />
         </div>
-      )}
+
+        <div className="bx-field">
+          <label>Source Port</label>
+          <input
+            type="text"
+            className="mono"
+            placeholder="443 or 40000-60000"
+            value={filters.sourcePort}
+            onChange={(e) => onChangeFilter('sourcePort', e.target.value)}
+          />
+        </div>
+
+        <div className="bx-field">
+          <label>Destination IP</label>
+          <input
+            type="text"
+            className="mono"
+            placeholder="e.g. 127.0.0.1"
+            value={filters.destinationIp}
+            onChange={(e) => onChangeFilter('destinationIp', e.target.value)}
+          />
+        </div>
+
+        <div className="bx-field">
+          <label>Destination Port</label>
+          <input
+            type="text"
+            className="mono"
+            placeholder="80,443 or 1-1024"
+            value={filters.destinationPort}
+            onChange={(e) => onChangeFilter('destinationPort', e.target.value)}
+          />
+        </div>
+
+        <div className="bx-field">
+          <label>
+            <FileCode2 size={11} /> Header Name
+          </label>
+          <input
+            type="text"
+            className="mono"
+            placeholder="e.g. user-agent, host"
+            value={filters.headerKey}
+            onChange={(e) => onChangeFilter('headerKey', e.target.value)}
+          />
+        </div>
+
+        <div className="bx-field">
+          <label>Header Value</label>
+          <input
+            type="text"
+            className="mono"
+            placeholder="e.g. sqlmap, Mozilla"
+            value={filters.headerValue}
+            onChange={(e) => onChangeFilter('headerValue', e.target.value)}
+          />
+        </div>
+      </div>
 
       {/* Optional Row 3: Custom Timestamp Range Inputs */}
-      {expanded && filters.timePreset === 'CUSTOM' && (
+      {filters.timePreset === 'CUSTOM' && (
         <div className="bx-custom-time-row">
           <div className="bx-field">
             <label>From Timestamp</label>
@@ -303,6 +260,17 @@ export default function PacketFilterBar({
             </span>
           ))}
         </div>
+
+        <button
+          type="button"
+          className="bx-btn bx-btn-ghost bx-btn-sm"
+          onClick={onReset}
+          disabled={activeChips.length === 0}
+          title="Reset all active packet filters"
+        >
+          <RotateCcw size={13} />
+          Reset Filters
+        </button>
       </div>
     </section>
   );

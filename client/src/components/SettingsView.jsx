@@ -25,7 +25,7 @@ function formatUptime(sec = 0) {
   return `${hrs}h ${mins}m ${rem}s`;
 }
 
-export default function SettingsView({ user, onSignOut }) {
+export default function SettingsView({ user, onSignOut, onLogsCleared }) {
   const [config, setConfig] = useState(null);
   const [diagnostics, setDiagnostics] = useState(null);
   const [authEvents, setAuthEvents] = useState([]);
@@ -85,6 +85,9 @@ export default function SettingsView({ user, onSignOut }) {
     try {
       const res = await purgeTrafficLogs(mode);
       setConfirmClearAll(false);
+      if (mode === 'all' && onLogsCleared) {
+        onLogsCleared();
+      }
       await loadAll();
       showToast(
         'ok',

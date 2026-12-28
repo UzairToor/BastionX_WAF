@@ -66,3 +66,14 @@ export const purgeTrafficLogs = (mode = 'expired') =>
 export const exportConfigBackup = () => api.get('/config/export').then((r) => r.data);
 export const fetchAuthEvents = (limit = 25) =>
   api.get('/config/auth-events', { params: { limit } }).then((r) => r.data);
+
+// Gemini AI DPI (Autonomous IDS / IPS) endpoints
+export const fetchAiStatus = () => api.get('/ai/status').then((r) => r.data);
+export const toggleAiEngine = (enabled) =>
+  api.post('/ai/toggle', { enabled }).then((r) => r.data);
+export const fetchAiInsights = (limit = 20) =>
+  api.get('/ai/insights', { params: { limit } }).then((r) => r.data);
+export const analyzePacketWithAi = (packet) =>
+  api.post('/ai/analyze', { packet }, { timeout: 30000 }).then((r) => r.data);
+export const enforceAiInsight = (id) =>
+  api.post(`/ai/enforce/${id}`).then((r) => r.data);

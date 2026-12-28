@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   X,
   Copy,
@@ -11,18 +11,64 @@ import {
   FileCode2,
   Binary,
   Terminal,
+  Sparkles,
+  Loader2,
+  ShieldAlert,
 } from 'lucide-react';
 import { formatBytes, toHexDump } from '../utils/packetStream';
+import { analyzePacketWithAi, enforceAiInsight } from '../services/api';
 
 export default function PacketInspectorDrawer({
   packet,
+  aiEnabled = false,
+  existingInsight,
   onClose,
   onQuickFilter,
+  onInsightCreated,
 }) {
   const [payloadView, setPayloadView] = useState('ascii'); // ascii | hex
   const [copiedField, setCopiedField] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const [aiResult, setAiResult] = useState(existingInsight || null);
+  const [enforcing, setEnforcing] = useState(false);
+
+  useEffect(() => {
+    setAiResult(existingInsight || null);
+    setAiError('');
+    setAiLoading(false);
+  }, [packet?.id, existingInsight]);
 
   if (!packet) return null;
+
+  async function handleAnalyzeWithGemini() {
+    setAiLoading(true);
+    setAiError('');
+    try {
+      const res = await analyzePacketWithAi(packet);
+      setAiResult(res);
+      if (onInsightCreated) onInsightCreated(res);
+    } catch (err) {
+      setAiError(err.response?.data?.error || err.message || 'Gemini AI analysis failed');
+    } finally {
+      setAiLoading(false);
+    }
+  }
+
+  async function handleEnforceIps() {
+    if (!aiResult?._id) return;
+    setEnforcing(true);
+    setAiError('');
+    try {
+      const res = await enforceAiInsight(aiResult._id);
+      setAiResult(res.insight);
+      if (onInsightCreated) onInsightCreated(res.insight);
+    } catch (err) {
+      setAiError(err.response?.data?.error || 'Failed to enforce IPS block');
+    } finally {
+      setEnforcing(false);
+    }
+  }
 
   const headerEntries = Object.entries(packet.headers || {});
   const verdictClass = packet.actionTaken.toLowerCase();
@@ -67,6 +113,20 @@ export default function PacketInspectorDrawer({
           <div className="bx-drawer-head-actions">
             <button
               type="button"
+              className="bx-btn bx-btn-primary bx-btn-sm"
+              onClick={handleAnalyzeWithGemini}
+              disabled={aiLoading || !aiEnabled}
+              title={
+                aiEnabled
+                  ? 'Run Gemini AI Deep Packet Inspection on this packet'
+                  : 'Enable AI on the Dashboard topbar first to call the Gemini API'
+              }
+            >
+              {aiLoading ? <Loader2 size={13} className="bx-spin" /> : <Sparkles size={13} />}
+              {aiLoading ? 'Analyzing...' : aiEnabled ? 'Gemini AI DPI' : 'AI Disabled'}
+            </button>
+            <button
+              type="button"
               className="bx-btn bx-btn-ghost bx-btn-sm"
               onClick={() => copyText(JSON.stringify(packet, null, 2), 'json')}
               title="Copy full packet JSON"
@@ -86,6 +146,68 @@ export default function PacketInspectorDrawer({
         </div>
 
         <div className="bx-drawer-body">
+          {/* Gemini AI DPI Result Card */}
+          {(aiError || aiResult) && (
+            <div className="bx-ai-drawer-card">
+              <div className="bx-section-head-inline">
+                <span className="bx-section-label">
+                  <Sparkles size={13} className="bx-accent-icon" /> GEMINI AI DPI VERDICT
+                </span>
+                {aiResult && (
+                  <span className="bx-hint-mini mono">
+                    {aiResult.model} &middot; {aiResult.latencyMs}ms
+                  </span>
+                )}
+              </div>
+
+              {aiError && <div className="bx-modal-error">{aiError}</div>}
+
+              {aiResult && (
+                <>
+                  <div className="bx-ai-verdict-row">
+                    <span
+                      className={`bx-verdict-badge ${
+                        aiResult.verdict === 'MALICIOUS'
+                          ? 'blocked'
+                          : aiResult.verdict === 'SUSPICIOUS'
+                            ? 'logged'
+                            : 'allowed'
+                      }`}
+                    >
+                      {aiResult.verdict}
+                    </span>
+                    <strong className="mono">{aiResult.confidence}% confidence</strong>
+                    <span className="bx-rule-tag mono">{aiResult.threatType}</span>
+                  </div>
+
+                  <p className="bx-ai-summary">{aiResult.summary}</p>
+
+                  <div className="bx-ai-action-row">
+                    {aiResult.ipsActionTaken && aiResult.ipsActionTaken !== 'NONE' ? (
+                      <span className="bx-verdict-badge blocked">
+                        <ShieldAlert size={12} />
+                        {aiResult.ipsActionTaken === 'ACL_AND_OS_BLOCKED'
+                          ? 'IPS BLOCKED (ACL + OS FW)'
+                          : 'IPS BLOCK ACL CREATED'}
+                      </span>
+                    ) : aiResult.verdict !== 'BENIGN' ? (
+                      <button
+                        type="button"
+                        className="bx-btn bx-btn-danger bx-btn-sm"
+                        onClick={handleEnforceIps}
+                        disabled={enforcing}
+                      >
+                        <ShieldX size={13} />
+                        {enforcing ? 'Enforcing...' : 'Enforce IPS Block Rule'}
+                      </button>
+                    ) : (
+                      <span className="bx-hint-mini">Recommended: {aiResult.recommendedAction}</span>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
           {/* Threat Score & Matched Rule Summary */}
           <div className="bx-inspector-section">
             <div className="bx-threat-row">

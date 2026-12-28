@@ -11,6 +11,9 @@ import {
   startNicCapture,
   stopNicCapture,
   setOsEnforcement,
+  fetchAiStatus,
+  toggleAiEngine,
+  fetchAiInsights,
 } from './services/api';
 import { normalizeBackendLog } from './utils/packetStream';
 import './App.css';
@@ -49,11 +52,23 @@ export default function App({ user, onSignOut }) {
   const [interfaces, setInterfaces] = useState([]);
   const [nicStatus, setNicStatus] = useState(null);
   const [nicError, setNicError] = useState('');
+  const [aiStatus, setAiStatus] = useState(null);
+  const [aiInsights, setAiInsights] = useState([]);
 
   const [packets, setPackets] = useState([]);
+  const [liveTotals, setLiveTotals] = useState({
+    captured: 0,
+    allowed: 0,
+    blocked: 0,
+    flagged: 0,
+    totalBytes: 0,
+    latencySum: 0,
+    uniqueIps: 0,
+  });
   const [trafficSeries, setTrafficSeries] = useState(() => buildEmptySeries());
 
   const pendingCountsRef = useRef({ allowed: 0, blocked: 0, flagged: 0 });
+  const uniqueIpsRef = useRef(new Set());
   const isLiveRef = useRef(isLive);
   const feedModeRef = useRef(feedMode);
 
@@ -64,6 +79,22 @@ export default function App({ user, onSignOut }) {
   useEffect(() => {
     feedModeRef.current = feedMode;
   }, [feedMode]);
+
+  const resetDashboardTelemetry = () => {
+    setPackets([]);
+    uniqueIpsRef.current.clear();
+    pendingCountsRef.current = { allowed: 0, blocked: 0, flagged: 0 };
+    setLiveTotals({
+      captured: 0,
+      allowed: 0,
+      blocked: 0,
+      flagged: 0,
+      totalBytes: 0,
+      latencySum: 0,
+      uniqueIps: 0,
+    });
+    setTrafficSeries(buildEmptySeries());
+  };
 
   // Load real host NIC interfaces + status
   async function loadNicInterfaces() {
@@ -79,6 +110,8 @@ export default function App({ user, onSignOut }) {
 
   useEffect(() => {
     loadNicInterfaces();
+    fetchAiStatus().then(setAiStatus).catch(() => {});
+    fetchAiInsights(20).then(setAiInsights).catch(() => {});
   }, []);
 
   // Poll backend health
@@ -118,8 +151,22 @@ export default function App({ user, onSignOut }) {
         if (payload.status) {
           setNicStatus(payload.status);
           setNicError(payload.status.lastError || '');
+          if (payload.status.stats) {
+            setLiveTotals({
+              captured: payload.status.stats.captured || 0,
+              allowed: payload.status.stats.allowed || 0,
+              blocked: payload.status.stats.blocked || 0,
+              flagged: payload.status.stats.flagged || 0,
+              totalBytes: payload.status.stats.totalBytes || 0,
+              latencySum: payload.status.stats.latencySum || 0,
+              uniqueIps: payload.status.stats.uniqueIps || 0,
+            });
+          }
         }
         if (feedModeRef.current === 'nic' && Array.isArray(payload.packets)) {
+          payload.packets.forEach((p) => {
+            if (p.sourceIp) uniqueIpsRef.current.add(p.sourceIp);
+          });
           setPackets(payload.packets.map((p) => ({ ...p, isNew: false })));
         }
       } catch {
@@ -134,6 +181,19 @@ export default function App({ user, onSignOut }) {
         else if (pkt.actionTaken === 'BLOCKED') pendingCountsRef.current.blocked += 1;
         else pendingCountsRef.current.flagged += 1;
 
+        if (pkt.sourceIp) uniqueIpsRef.current.add(pkt.sourceIp);
+        setLiveTotals((prev) => ({
+          captured: prev.captured + 1,
+          allowed: prev.allowed + (pkt.actionTaken === 'ALLOWED' ? 1 : 0),
+          blocked: prev.blocked + (pkt.actionTaken === 'BLOCKED' ? 1 : 0),
+          flagged:
+            prev.flagged +
+            (pkt.actionTaken !== 'ALLOWED' && pkt.actionTaken !== 'BLOCKED' ? 1 : 0),
+          totalBytes: prev.totalBytes + (pkt.packetSize || 0),
+          latencySum: prev.latencySum + (pkt.latencyMs || 0),
+          uniqueIps: Math.max(prev.uniqueIps, uniqueIpsRef.current.size),
+        }));
+
         if (!isLiveRef.current || feedModeRef.current !== 'nic') return;
 
         setPackets((prev) => {
@@ -145,11 +205,45 @@ export default function App({ user, onSignOut }) {
       }
     });
 
+    es.addEventListener('cleared', (event) => {
+      try {
+        const st = JSON.parse(event.data);
+        setNicStatus(st);
+      } catch {
+        // Ignore parse error
+      }
+      resetDashboardTelemetry();
+    });
+
+    es.addEventListener('ai_insight', (event) => {
+      try {
+        const insight = JSON.parse(event.data);
+        setAiInsights((prev) => [
+          insight,
+          ...prev.filter((item) => item._id !== insight._id),
+        ].slice(0, 30));
+        fetchAiStatus().then(setAiStatus).catch(() => {});
+      } catch {
+        // Ignore parse error
+      }
+    });
+
     es.addEventListener('ping', (event) => {
       try {
         const st = JSON.parse(event.data);
         setNicStatus(st);
         setNicError(st.lastError || '');
+        if (st.stats) {
+          setLiveTotals({
+            captured: st.stats.captured || 0,
+            allowed: st.stats.allowed || 0,
+            blocked: st.stats.blocked || 0,
+            flagged: st.stats.flagged || 0,
+            totalBytes: st.stats.totalBytes || 0,
+            latencySum: st.stats.latencySum || 0,
+            uniqueIps: st.stats.uniqueIps || 0,
+          });
+        }
       } catch {
         // Ignore heartbeat parse error
       }
@@ -242,6 +336,16 @@ export default function App({ user, onSignOut }) {
     }
   };
 
+  const handleToggleAi = async () => {
+    try {
+      const nextEnabled = !aiStatus?.enabled;
+      const st = await toggleAiEngine(nextEnabled);
+      setAiStatus(st);
+    } catch (err) {
+      setNicError(err.response?.data?.error || 'Failed to toggle Gemini AI engine');
+    }
+  };
+
   const handleChangeFeedMode = (mode) => {
     setFeedMode(mode);
     if (mode === 'nic') {
@@ -259,7 +363,7 @@ export default function App({ user, onSignOut }) {
         health={health}
         nicStatus={nicStatus}
         isLive={Boolean(isLive && nicStatus?.capturing)}
-        packetCount={packets.length}
+        packetCount={feedMode === 'nic' ? liveTotals.captured : packets.length}
         user={user}
         onSignOut={onSignOut}
       />
@@ -268,6 +372,7 @@ export default function App({ user, onSignOut }) {
         {activeTab === 'dashboard' ? (
           <DashboardView
             packets={packets}
+            liveTotals={liveTotals}
             trafficSeries={trafficSeries}
             isLive={Boolean(isLive && nicStatus?.capturing)}
             onToggleLive={handleToggleLive}
@@ -278,11 +383,21 @@ export default function App({ user, onSignOut }) {
             interfaces={interfaces}
             nicStatus={nicStatus}
             nicError={nicError}
+            aiStatus={aiStatus}
+            aiInsights={aiInsights}
+            onAiInsightCreated={(insight) => {
+              setAiInsights((prev) => [
+                insight,
+                ...prev.filter((item) => item._id !== insight._id),
+              ].slice(0, 30));
+              fetchAiStatus().then(setAiStatus).catch(() => {});
+            }}
             onSelectInterface={handleSelectInterface}
             onRetryCapture={() =>
               handleSelectInterface(nicStatus?.activeInterface?.deviceName || null)
             }
             onToggleOsEnforcement={handleToggleOsEnforcement}
+            onToggleAi={handleToggleAi}
           />
         ) : activeTab === 'acl' ? (
           <AclRulesView interfaces={interfaces} nicStatus={nicStatus} />
@@ -290,9 +405,14 @@ export default function App({ user, onSignOut }) {
           <ConfigurationsView
             interfaces={interfaces}
             onNicStatusUpdate={(st) => setNicStatus(st)}
+            onAiStatusUpdate={(st) => setAiStatus(st)}
           />
         ) : (
-          <SettingsView user={user} onSignOut={onSignOut} />
+          <SettingsView
+            user={user}
+            onSignOut={onSignOut}
+            onLogsCleared={resetDashboardTelemetry}
+          />
         )}
       </main>
     </div>

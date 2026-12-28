@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { nicCapture } from '../services/nicCapture.js';
+import { geminiDpi } from '../services/geminiDpi.js';
 
 const router = Router();
 
@@ -62,7 +63,17 @@ router.get('/stream', (req, res) => {
     res.write(`event: packet\ndata: ${JSON.stringify(pkt)}\n\n`);
   };
 
+  const onCleared = (status) => {
+    res.write(`event: cleared\ndata: ${JSON.stringify(status)}\n\n`);
+  };
+
+  const onAiInsight = (insight) => {
+    res.write(`event: ai_insight\ndata: ${JSON.stringify(insight)}\n\n`);
+  };
+
   nicCapture.on('packet', onPacket);
+  nicCapture.on('cleared', onCleared);
+  geminiDpi.on('insight', onAiInsight);
 
   const heartbeat = setInterval(() => {
     res.write(`event: ping\ndata: ${JSON.stringify(nicCapture.getStatus())}\n\n`);
@@ -71,6 +82,8 @@ router.get('/stream', (req, res) => {
   req.on('close', () => {
     clearInterval(heartbeat);
     nicCapture.off('packet', onPacket);
+    nicCapture.off('cleared', onCleared);
+    geminiDpi.off('insight', onAiInsight);
   });
 });
 

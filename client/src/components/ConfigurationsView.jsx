@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   Radio,
+  Sparkles,
 } from 'lucide-react';
 import {
   fetchConfig,
@@ -57,8 +58,9 @@ const SIGNATURE_ITEMS = [
   },
 ];
 
-export default function ConfigurationsView({ interfaces = [], onNicStatusUpdate }) {
+export default function ConfigurationsView({ interfaces = [], onNicStatusUpdate, onAiStatusUpdate }) {
   const [config, setConfig] = useState(null);
+  const [aiDiag, setAiDiag] = useState(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState(null);
@@ -72,6 +74,7 @@ export default function ConfigurationsView({ interfaces = [], onNicStatusUpdate 
     try {
       const data = await fetchConfig();
       setConfig(data.config);
+      setAiDiag(data.diagnostics?.ai || null);
       setDirty(false);
     } catch (err) {
       showToast('error', err.response?.data?.error || 'Failed to load WAF configurations');
@@ -113,11 +116,24 @@ export default function ConfigurationsView({ interfaces = [], onNicStatusUpdate 
         },
         logSamplingRate: Number(config.logSamplingRate) || 15,
         maxBufferSize: Number(config.maxBufferSize) || 300,
+        aiEngine: {
+          enabled: Boolean(config.aiEngine?.enabled),
+          mode: config.aiEngine?.mode || 'IPS',
+          model: config.aiEngine?.model || 'gemini-helium',
+          confidenceThreshold: Number(config.aiEngine?.confidenceThreshold) || 85,
+          autoCreateAclRule: config.aiEngine?.autoCreateAclRule ?? true,
+          autoOsBlock: config.aiEngine?.autoOsBlock ?? false,
+          maxAnalysesPerMinute: Number(config.aiEngine?.maxAnalysesPerMinute) || 12,
+        },
       });
       setConfig(res.config);
       setDirty(false);
       if (res.nic && onNicStatusUpdate) onNicStatusUpdate(res.nic);
-      showToast('ok', 'Engine configuration saved to waf_db and applied live to NIC filter.');
+      if (res.ai) {
+        setAiDiag(res.ai);
+        if (onAiStatusUpdate) onAiStatusUpdate(res.ai);
+      }
+      showToast('ok', 'Engine configuration saved to waf_db and applied live to NIC & AI engines.');
     } catch (err) {
       showToast('error', err.response?.data?.details || 'Failed to save configuration');
     } finally {
@@ -512,6 +528,145 @@ export default function ConfigurationsView({ interfaces = [], onNicStatusUpdate 
                     }
                   />
                 </div>
+              </div>
+            </div>
+          </section>
+          {/* 5. Gemini AI DPI — Autonomous IDS & IPS Engine */}
+          <section className="bx-panel bx-config-card span-2">
+            <div className="bx-config-card-head-between">
+              <div className="bx-config-card-head">
+                <Sparkles size={17} className="bx-accent-icon" />
+                <div>
+                  <h3>Gemini AI Deep Packet Inspection (Autonomous IDS / IPS)</h3>
+                  <p className="bx-panel-sub">
+                    Uses Google Gemini API to inspect suspicious payloads, detect obfuscated attacks,
+                    and autonomously enforce BLOCK rules
+                  </p>
+                </div>
+              </div>
+
+              <span className={`bx-capture-pill ${aiDiag?.configured ? 'live' : 'paused'}`}>
+                <span className="bx-pulse-dot" />
+                {aiDiag?.configured ? 'GEMINI API KEY READY' : 'SET GEMINI_API_KEY IN server/.env'}
+              </span>
+            </div>
+
+            <div className="bx-config-body">
+              <div className="bx-toggle-row">
+                <div>
+                  <div className="bx-toggle-title">Enable Autonomous Gemini AI DPI</div>
+                  <div className="bx-toggle-desc">
+                    Automatically inspects high-interest HTTP, DNS, and flagged packets in the
+                    background without blocking NIC throughput.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(config.aiEngine?.enabled)}
+                  className={`bx-switch ${config.aiEngine?.enabled ? 'on' : ''}`}
+                  onClick={() =>
+                    setNested('aiEngine', 'enabled', !config.aiEngine?.enabled)
+                  }
+                >
+                  <span className="bx-switch-thumb" />
+                </button>
+              </div>
+
+              <div className="bx-field">
+                <label>AI Defense Mode</label>
+                <div className="bx-mode-cards">
+                  <button
+                    type="button"
+                    className={`bx-mode-card ${
+                      (config.aiEngine?.mode || 'IPS') === 'IPS' ? 'active' : ''
+                    }`}
+                    onClick={() => setNested('aiEngine', 'mode', 'IPS')}
+                  >
+                    <strong>Autonomous IPS (Detect &amp; Auto-Block)</strong>
+                    <span>
+                      Creates live BLOCK ACL rules (and optional OS firewall rules) when confidence
+                      exceeds threshold.
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`bx-mode-card ${config.aiEngine?.mode === 'IDS' ? 'active' : ''}`}
+                    onClick={() => setNested('aiEngine', 'mode', 'IDS')}
+                  >
+                    <strong>IDS Only (Detect &amp; Alert)</strong>
+                    <span>
+                      Logs AI threat verdicts and SOC explanations in waf_db without auto-blocking.
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="bx-form-grid-3">
+                <div className="bx-field">
+                  <label>Gemini Model</label>
+                  <select
+                    className="bx-select-input mono"
+                    value={config.aiEngine?.model || 'gemini-helium'}
+                    onChange={(e) => setNested('aiEngine', 'model', e.target.value)}
+                  >
+                    <option value="gemini-helium">gemini-helium (Fast Default)</option>
+                    <option value="gemini-3.5-flash-lite">
+                      gemini-3.5-flash-lite (Ultra-Fast / Low Cost)
+                    </option>
+                    <option value="gemini-4-neon">gemini-4-neon (Frontier Deep DPI)</option>
+                  </select>
+                </div>
+
+                <div className="bx-field">
+                  <label>IPS Auto-Block Threshold (%)</label>
+                  <input
+                    type="number"
+                    min="50"
+                    max="99"
+                    className="mono"
+                    value={config.aiEngine?.confidenceThreshold ?? 85}
+                    onChange={(e) =>
+                      setNested('aiEngine', 'confidenceThreshold', Number(e.target.value))
+                    }
+                  />
+                </div>
+
+                <div className="bx-field">
+                  <label>Max AI Calls / Minute</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="60"
+                    className="mono"
+                    value={config.aiEngine?.maxAnalysesPerMinute ?? 12}
+                    onChange={(e) =>
+                      setNested('aiEngine', 'maxAnalysesPerMinute', Number(e.target.value))
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="bx-checkbox-row">
+                <label className="bx-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={config.aiEngine?.autoCreateAclRule !== false}
+                    onChange={(e) =>
+                      setNested('aiEngine', 'autoCreateAclRule', e.target.checked)
+                    }
+                  />
+                  <span>Auto-create BLOCK ACL rule in waf_db</span>
+                </label>
+
+                <label className="bx-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(config.aiEngine?.autoOsBlock)}
+                    onChange={(e) => setNested('aiEngine', 'autoOsBlock', e.target.checked)}
+                  />
+                  <span>Also enforce Windows Firewall OS block (requires Administrator)</span>
+                </label>
               </div>
             </div>
           </section>

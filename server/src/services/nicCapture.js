@@ -5,6 +5,7 @@ import koffi from 'koffi';
 import { dissectPacket } from './packetDissector.js';
 import { FirewallRule } from '../models/FirewallRule.js';
 import { TrafficLog } from '../models/TrafficLog.js';
+import { geminiDpi } from './geminiDpi.js';
 
 const NPCAP_DLL_PATH = 'C:\\Windows\\System32\\Npcap\\wpcap.dll';
 const MAX_RING_BUFFER = 300;
@@ -237,11 +238,14 @@ class NicCaptureEngine extends EventEmitter {
       logSamplingRate: 15,
       maxBufferSize: MAX_RING_BUFFER,
     };
+    this.uniqueSourceIps = new Set();
     this.stats = {
       captured: 0,
       allowed: 0,
       blocked: 0,
       flagged: 0,
+      totalBytes: 0,
+      latencySum: 0,
       persisted: 0,
       osBlocksApplied: 0,
     };
@@ -644,6 +648,9 @@ class NicCaptureEngine extends EventEmitter {
           };
 
           this.stats.captured += 1;
+          this.stats.totalBytes += fullPacket.packetSize || 0;
+          this.stats.latencySum += fullPacket.latencyMs || 0;
+          if (fullPacket.sourceIp) this.uniqueSourceIps.add(fullPacket.sourceIp);
           if (fullPacket.actionTaken === 'ALLOWED') this.stats.allowed += 1;
           else if (fullPacket.actionTaken === 'BLOCKED') {
             this.stats.blocked += 1;
@@ -691,6 +698,9 @@ class NicCaptureEngine extends EventEmitter {
           }
 
           this.emit('packet', fullPacket);
+
+          // Queue high-interest packets asynchronously for Gemini AI Autonomous IDS/IPS DPI
+          geminiDpi.inspectInBackground(fullPacket);
         }
       }, POLL_INTERVAL_MS);
 
@@ -726,6 +736,24 @@ class NicCaptureEngine extends EventEmitter {
     return this.getStatus();
   }
 
+  resetCaptureData() {
+    this.ringBuffer = [];
+    this.uniqueSourceIps.clear();
+    this.ipRateWindow.clear();
+    this.stats = {
+      captured: 0,
+      allowed: 0,
+      blocked: 0,
+      flagged: 0,
+      totalBytes: 0,
+      latencySum: 0,
+      persisted: 0,
+      osBlocksApplied: 0,
+    };
+    this.emit('cleared', this.getStatus());
+    return this.getStatus();
+  }
+
   getRecentPackets() {
     return this.ringBuffer;
   }
@@ -736,7 +764,10 @@ class NicCaptureEngine extends EventEmitter {
       npcapVersion: this.npcapVersion,
       activeInterface: this.activeDevice,
       enforceOsBlock: this.enforceOsBlock,
-      stats: { ...this.stats },
+      stats: {
+        ...this.stats,
+        uniqueIps: this.uniqueSourceIps.size,
+      },
       lastError: this.lastError,
     };
   }

@@ -10,6 +10,7 @@ import ruleRoutes from './routes/ruleRoutes.js';
 import logRoutes from './routes/logRoutes.js';
 import nicRoutes from './routes/nicRoutes.js';
 import configRoutes from './routes/configRoutes.js';
+import aiRoutes from './routes/aiRoutes.js';
 
 export const app = express();
 
@@ -35,6 +36,7 @@ app.use(wafFilter);
 app.use('/api/health', healthRoutes);
 app.use('/api/nic', requireAuth, requireTrustedOrigin, nicRoutes);
 app.use('/api/config', requireAuth, requireTrustedOrigin, configRoutes);
+app.use('/api/ai', requireAuth, requireTrustedOrigin, aiRoutes);
 app.use('/api/rules', requireAuth, requireTrustedOrigin, ruleRoutes);
 app.use('/api/logs', requireAuth, requireTrustedOrigin, logRoutes);
 

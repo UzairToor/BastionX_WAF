@@ -6,6 +6,7 @@ import { TrafficLog } from '../models/TrafficLog.js';
 import { AuthEvent } from '../models/AuthEvent.js';
 import { User } from '../models/User.js';
 import { nicCapture } from '../services/nicCapture.js';
+import { geminiDpi } from '../services/geminiDpi.js';
 
 export async function ensureDefaultConfig() {
   let doc = await WafConfig.findOne({ key: 'default' });
@@ -45,6 +46,7 @@ export async function getConfig(req, res) {
           users: userCount,
         },
         nic: nicCapture.getStatus(),
+        ai: geminiDpi.getStatus(),
       },
     });
   } catch (error) {
@@ -64,6 +66,7 @@ export async function updateConfig(req, res) {
       'rateLimiting',
       'logSamplingRate',
       'maxBufferSize',
+      'aiEngine',
       'consoleName',
       'retentionDays',
       'alertWebhookUrl',
@@ -84,8 +87,12 @@ export async function updateConfig(req, res) {
       { new: true, upsert: true, runValidators: true }
     );
 
-    nicCapture.applyConfig(updated.toObject());
-    res.json({ config: updated.toObject(), nic: nicCapture.getStatus() });
+    const updatedObj = updated.toObject();
+    nicCapture.applyConfig(updatedObj);
+    if (updatedObj.aiEngine) {
+      geminiDpi.applyConfig(updatedObj.aiEngine);
+    }
+    res.json({ config: updatedObj, nic: nicCapture.getStatus(), ai: geminiDpi.getStatus() });
   } catch (error) {
     res.status(400).json({ error: 'Failed to update configuration', details: error.message });
   }
@@ -95,8 +102,10 @@ export async function resetConfig(req, res) {
   try {
     await WafConfig.deleteOne({ key: 'default' });
     const fresh = await WafConfig.create({ key: 'default' });
-    nicCapture.applyConfig(fresh.toObject());
-    res.json({ config: fresh.toObject(), nic: nicCapture.getStatus() });
+    const freshObj = fresh.toObject();
+    nicCapture.applyConfig(freshObj);
+    geminiDpi.applyConfig(freshObj.aiEngine);
+    res.json({ config: freshObj, nic: nicCapture.getStatus(), ai: geminiDpi.getStatus() });
   } catch (error) {
     res.status(500).json({ error: 'Failed to reset configuration', details: error.message });
   }
@@ -114,6 +123,11 @@ export async function purgeTrafficLogs(req, res) {
     }
 
     const result = await TrafficLog.deleteMany(filter);
+
+    if (mode === 'all') {
+      nicCapture.resetCaptureData();
+    }
+
     res.json({
       deletedCount: result.deletedCount || 0,
       mode,

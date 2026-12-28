@@ -11,6 +11,7 @@ export async function wafFilter(req, res, next) {
     req.path.startsWith('/api/health') ||
     req.path.startsWith('/api/nic') ||
     req.path.startsWith('/api/config') ||
+    req.path.startsWith('/api/ai') ||
     req.path.startsWith('/api/rules') ||
     req.path.startsWith('/api/logs')
   ) {
