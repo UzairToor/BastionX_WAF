@@ -1,0 +1,159 @@
+:root {
+  /* BastionX Unified Color Tokens (shared with Login & FortScene) */
+  --bg: #0f161b;
+  --surface: #172026;
+  --surface-elevated: #1d2830;
+  --surface-hover: #22303a;
+  --border: #26343e;
+  --border-strong: #3a4c59;
+  --text: #eaf0f3;
+  --muted: #8a9ba8;
+  --text-dim: #647684;
+
+  --accent: #2bb3a3;
+  --accent-bright: #3bcab9;
+  --accent-dim: #218f82;
+  --accent-soft: rgba(43, 179, 163, 0.13);
+  --accent-border: rgba(43, 179, 163, 0.38);
+
+  --blocked: #e5484d;
+  --blocked-bg: rgba(229, 72, 77, 0.14);
+  --blocked-border: rgba(229, 72, 77, 0.38);
+
+  --suspicious: #e5a93b;
+  --suspicious-bg: rgba(229, 169, 59, 0.14);
+  --suspicious-border: rgba(229, 169, 59, 0.38);
+
+  --limit: #9d7be8;
+  --limit-bg: rgba(157, 123, 232, 0.14);
+  --limit-border: rgba(157, 123, 232, 0.38);
+
+  /* Dashboard Aliases */
+  --bg-canvas: var(--bg);
+  --bg-sidebar: #121a20;
+  --bg-surface: var(--surface);
+  --bg-elevated: var(--surface-elevated);
+  --bg-hover: var(--surface-hover);
+  --bg-input: #0d1318;
+
+  --border-subtle: rgba(138, 155, 168, 0.16);
+  --border-default: var(--border);
+
+  --text-primary: var(--text);
+  --text-secondary: var(--muted);
+  --text-muted: var(--text-dim);
+
+  --allow: var(--accent);
+  --allow-bg: var(--accent-soft);
+  --allow-border: var(--accent-border);
+
+  --block: var(--blocked);
+  --block-bg: var(--blocked-bg);
+  --block-border: var(--blocked-border);
+
+  --warn: var(--suspicious);
+  --warn-bg: var(--suspicious-bg);
+  --warn-border: var(--suspicious-border);
+
+  /* Typography */
+  --font-sans: 'Archivo Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Crisp Architectural Radii & Elevation */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 20px -14px rgba(0, 0, 0, 0.55);
+  --shadow-drawer: -12px 0 36px rgba(0, 0, 0, 0.6);
+
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Clean base button defaults compatible with Login.css and BastionX Console */
+button {
+  font-family: inherit;
+  border: 0;
+  cursor: pointer;
+}
+
+.login .login-submit {
+  background: var(--accent);
+  color: #091215;
+  font-weight: 650;
+}
+
+.login .login-submit:hover:not([aria-disabled='true']) {
+  background: var(--accent-bright);
+}
+
+input,
+select {
+  font-family: inherit;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Slim dark scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(138, 155, 168, 0.24);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(138, 155, 168, 0.4);
+}
+
+@keyframes pulseLive {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(43, 179, 163, 0.55);
+  }
+  50% {
+    opacity: 0.72;
+    box-shadow: 0 0 0 6px rgba(43, 179, 163, 0);
+  }
+}
+
+@keyframes rowFlash {
+  0% {
+    background-color: rgba(43, 179, 163, 0.16);
+  }
+  100% {
+    background-color: transparent;
+  }
+}

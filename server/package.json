@@ -1,0 +1,22 @@
+{
+  "name": "waf-server",
+  "version": "1.0.0",
+  "description": "Backend API and filtering engine for Host-Based WAF",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test",
+    "set-user": "node scripts/setUser.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "helmet": "^8.0.0",
+    "koffi": "^3.5.1",
+    "mongoose": "^9.13.7",
+    "morgan": "^1.10.0"
+  }
+}
